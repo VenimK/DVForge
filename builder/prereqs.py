@@ -849,14 +849,34 @@ def check_ninja():
     return _status(False, hint=_install_hint("ninja"))
 
 
-def check_nasm():
-    """nasm — required for OpenSSL assembly optimizations."""
+def find_nasm():
+    """Locate a usable nasm binary.
+
+    Chocolatey's nasm package is an NSIS wrapper whose installer never touches
+    the Machine PATH (it only sets PATH inside its own shell via nasmpath.bat),
+    so shutil.which alone misses real installs -- probe the known install dirs
+    too. Also matches .toolchains/nasm once env.json has it on PATH."""
     p = _which("nasm")
     if p:
-        return _status(True, _run_version(["nasm", "--version"]) or "nasm", p,
+        return p
+    if _system() == "Windows":
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        for cand in (
+            os.path.join(pf, "nasm", "nasm.exe"),
+            os.path.join(pf, "NASM", "nasm.exe"),
+        ):
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
+def check_nasm():
+    """nasm — required for OpenSSL assembly optimizations."""
+    p = find_nasm()
+    if p:
+        return _status(True, _run_version([p, "--version"]) or "nasm", p,
                        note="Required for OpenSSL asm optimisations.")
     return _status(False, hint=_install_hint("nasm"))
-
 
 def check_pkgconfig():
     """pkg-config — required for native library discovery."""
@@ -1071,7 +1091,7 @@ def _install_hint(tool):
             "macOS": "brew install ninja",
         },
         "nasm": {
-            "Windows": "choco install nasm  or: https://www.nasm.us",
+            "Windows": "winget install NASM.NASM  or choco install nasm --force, or the zip from https://www.nasm.us (Auto install unpacks it into .toolchains/nasm)",
             "Linux": "sudo apt install nasm",
             "macOS": "brew install nasm",
         },

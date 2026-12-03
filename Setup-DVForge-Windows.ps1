@@ -396,6 +396,9 @@ $toolIds = New-Object System.Collections.Generic.List[string]
 if (-not $SkipVsBuildTools) { [void]$toolIds.Add('vs_buildtools') }
 [void]$toolIds.Add('dotnet')
 [void]$toolIds.Add('nuget')
+# nasm: required for Windows builds (vcpkg openssl). Official zip into
+# .toolchains\nasm; env.json wires PATH (choco's NSIS leaves PATH untouched).
+[void]$toolIds.Add('nasm')
 if (-not $SkipOptional) {
     [void]$toolIds.Add('sccache')
     # Official ImageMagick Inno installer → .toolchains\imagemagick (not choco)
@@ -431,7 +434,7 @@ errs = r.get("errors") or []
 if errs:
     print("TOOLCHAIN_ERRORS", errs)
     # Non-fatal for optional pieces; fatal if core failed
-    core = {"rust", "flutter", "llvm", "vcpkg", "vs_buildtools", "dotnet", "nuget"}
+    core = {"rust", "flutter", "llvm", "vcpkg", "vs_buildtools", "dotnet", "nuget", "nasm"}
     bad_core = [e for e in errs if e[0] in core]
     if bad_core:
         raise SystemExit("core toolchain install failed: %s" % bad_core)

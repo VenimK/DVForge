@@ -248,6 +248,28 @@ TOOLS = {
             ),
         },
     },
+    # nasm — OpenSSL assembly optimizations (required for Windows builds via
+    # vcpkg openssl). Chocolatey's nasm package is an NSIS wrapper that often
+    # records 'installed' without leaving nasm.exe on PATH (the installer only
+    # sets PATH inside its own shell via nasmpath.bat), so on Windows we
+    # prefer the official zip into .toolchains/nasm (PATH wired via env.json),
+    # same lesson as ImageMagick. macOS/Linux get real system packages.
+    "nasm": {
+        "label": "nasm (OpenSSL assembly)",
+        "kind": "package",
+        "marker": "nasm",
+        "packages": {
+            "macOS":   ("brew", ["install", "nasm"]),
+            "Linux":   ("sudo", ["apt", "install", "-y", "nasm"]),
+            "Windows": ("choco", ["install", "-y", "nasm"]),
+        },
+        "urls": {
+            ("Windows", "x86_64"): (
+                "https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip",
+                "zip",
+            ),
+        },
+    },
     # potrace — converts PNG logos to SVG. Optional but useful.
     "potrace": {
         "label": "potrace (PNG→SVG logo conversion)",
@@ -269,7 +291,7 @@ SATISFIES = {"appimage_builder": "appimage_builder", "flutter": "flutter", "llvm
              "java": "java", "vcpkg": "vcpkg", "rust": "rust",
              "vs_buildtools": "msbuild", "nuget": "nuget", "dotnet": "dotnet",
              "sccache": "sccache",
-             "imagemagick": "imagemagick", "potrace": "potrace"}
+             "imagemagick": "imagemagick", "potrace": "potrace", "nasm": "nasm"}
 
 
 def tools_dir(root):
@@ -457,9 +479,9 @@ def installable(host_os=None, host_arch=None):
                 ok, reason = False, f"no package install for {host_os}"
             elif host_os in pkgs:
                 mgr = pkgs[host_os][0]
-                # Windows ImageMagick has a direct Inno installer — choco is
-                # optional, not required.
-                has_direct = (tid == "imagemagick"
+                # Windows ImageMagick / nasm have direct installers (Inno exe /
+                # official zip) — choco is optional, not required.
+                has_direct = (tid in ("imagemagick", "nasm")
                               and (host_os, host_arch) in spec.get("urls", {}))
                 if not shutil.which(mgr) and not has_direct:
                     ok, reason = False, f"{mgr} not found — install {spec['label']} manually"
@@ -1085,6 +1107,10 @@ def _env_for(tid, home):
         elif home:
             path = [home]
         return {"vars": {}, "path": path}
+    if tid == "nasm":
+        # nasm.exe lives at the zip root (.toolchains/nasm) or in bin/ for
+        # system layouts; home is its containing directory.
+        return {"vars": {}, "path": [home] if home else []}
     return {"vars": {}, "path": []}
 
 
@@ -1133,6 +1159,60 @@ def _install_imagemagick_inno(home_target, url, log, cancelled=lambda: False):
         log(f"  ! ImageMagick installer finished (exit {rc}) but "
             f"magick.exe not under {home_target}")
         return None
+
+def find_nasm():
+    """Locate a usable nasm.exe: PATH first, then the known installer dirs.
+
+    Chocolatey records 'nasm installed' without the NSIS installer touching
+    the Machine PATH, so shutil.which alone misses real installs."""
+    p = shutil.which("nasm")
+    if p:
+        return p
+    if WIN:
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        for cand in (
+            os.path.join(pf, "nasm", "nasm.exe"),
+            os.path.join(pf, "NASM", "nasm.exe"),
+        ):
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
+def _install_nasm_zip(home_target, url, log, cancelled=lambda: False):
+    """Unpack the official nasm zip into .toolchains/nasm (PATH via env.json).
+
+    choco's nasm is an NSIS wrapper that often records 'installed' while
+    leaving no nasm.exe on PATH (nasmpath.bat only sets PATH inside its own
+    shell). The zip needs no admin and no PATH surgery. Returns nasm.exe or None."""
+    exe = os.path.join(home_target, "nasm" + EXE)
+    if os.path.isfile(exe):
+        return exe
+    os.makedirs(home_target, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        fname = os.path.join(tmp, "nasm.zip")
+        _download(url, fname, log)
+        if cancelled():
+            raise RuntimeError("cancelled")
+        _extract(fname, "zip", home_target, log)
+    # The official zip nests everything in nasm-<ver>/ -- flatten one level so
+    # nasm.exe sits at the .toolchains/nasm root (matching env.json PATH wiring).
+    if not os.path.isfile(exe):
+        for child in sorted(os.listdir(home_target)):
+            sub = os.path.join(home_target, child)
+            if os.path.isdir(sub) and os.path.isfile(os.path.join(sub, "nasm" + EXE)):
+                for item in os.listdir(sub):
+                    dst = os.path.join(home_target, item)
+                    if not os.path.exists(dst):
+                        shutil.move(os.path.join(sub, item), dst)
+                shutil.rmtree(sub, ignore_errors=True)
+                break
+    if os.path.isfile(exe):
+        log(f"  nasm ready at {exe}")
+        return exe
+    log(f"  ! nasm zip extracted but nasm{EXE} not under {home_target}")
+    return None
+
 
 
 # ---------------------------------------------------------------------------
@@ -1207,6 +1287,21 @@ def install_one(tid, root, log, cancelled=lambda: False):
                     if installed:
                         already = installed
                         just_installed = True
+        # nasm: same lesson as ImageMagick -- choco records 'installed' while
+        # the NSIS installer leaves PATH untouched (nasmpath.bat is shell-local).
+        # Prefer existing real installs (PATH or Program Files), then the
+        # official zip into .toolchains/nasm; choco is the last resort.
+        if tid == "nasm":
+            from . import prereqs as _prereqs
+            already = _prereqs.find_nasm()
+            if not already and WIN:
+                url_entry = spec.get("urls", {}).get((host_os, _arch()))
+                if url_entry:
+                    installed = _install_nasm_zip(
+                        home_target, url_entry[0], log, cancelled)
+                    if installed:
+                        already = installed
+                        just_installed = True
         if already and not just_installed:
             log(f"  ✓ {tid} already installed ({already})")
         elif not already:
@@ -1232,6 +1327,14 @@ def install_one(tid, root, log, cancelled=lambda: False):
                 "dotnet", "dotnet.exe")
             if os.path.isfile(cand):
                 found = cand
+        if tid == "nasm":
+            from . import prereqs as _prereqs
+            found = _prereqs.find_nasm() or found
+            if found and WIN:
+                # .toolchains/nasm is only on PATH via env.json; prepend it so
+                # the generic verification below sees it in this process too.
+                os.environ["PATH"] = (os.path.dirname(os.path.abspath(found))
+                                      + os.pathsep + os.environ.get("PATH", ""))
         if tid == "imagemagick":
             from . import prereqs as _prereqs
             found = _prereqs.find_imagemagick()
@@ -1248,10 +1351,13 @@ def install_one(tid, root, log, cancelled=lambda: False):
                 os.environ.get("ProgramFiles", r"C:\Program Files"), "dotnet")
             if os.path.isdir(pf_dotnet):
                 env_path = [pf_dotnet]
+        if tid == "nasm" and found:
+            env_path = [os.path.dirname(os.path.abspath(found))]
+            os.environ["PATH"] = env_path[0] + os.pathsep + os.environ.get("PATH", "")
         if tid == "imagemagick" and found:
             env_path = [os.path.dirname(os.path.abspath(found))]
             os.environ["PATH"] = env_path[0] + os.pathsep + os.environ.get("PATH", "")
-        return {"tool": tid, "home": os.path.dirname(found) if (tid == "imagemagick" and found) else "",
+        return {"tool": tid, "home": os.path.dirname(found) if (tid in ("imagemagick", "nasm") and found) else "",
                 "env": {"vars": {}, "path": env_path}}
 
     if spec["kind"] == "nuget":
