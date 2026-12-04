@@ -128,6 +128,9 @@ window.ADVANCED_KEYS = [
 
   /* ── Network extra ───────────────────────────────────── */
   { group: "Network", key: "relay-server", values: "host:port", def: "(inferred)", sample: "", hint: "Explicit hbbr relay. Usually leave blank." },
+  { group: "Network", key: "custom-rendezvous-server", values: "host or host:port", def: "(compiled-in)", sample: "", useful: true, hint: "Runtime ID server. Populates the Network settings dialog; matches the compiled value." },
+  { group: "Network", key: "api-server", values: "https://host/", def: "(compiled-in)", sample: "", useful: true, hint: "Runtime API server. Drives WebSocket scheme (https → wss) — this is the lever; the compiled value alone does not." },
+  { group: "Network", key: "key", values: "public key", def: "(compiled-in)", sample: "", useful: true, hint: "Runtime server public key. Populates the Network settings dialog; matches the compiled value." },
   { group: "Network", key: "disable-udp", values: "Y, N", def: "N", sample: "Y", hint: "TCP only — do not use UDP 21116." },
   { group: "Network", key: "allow-websocket", values: "Y, N", def: "N", sample: "Y", hint: "WebSocket to the server (relay only).", min: "1.4.0", pro: true },
   { group: "Network", key: "allow-https-21114", values: "Y, N", def: "N", sample: "Y", hint: "Allow HTTPS API on port 21114.", min: "1.3.9" },
