@@ -83,6 +83,18 @@ const server = http.createServer((req, res) => {
       assert.equal(await page.locator('#session-percent').innerText(), '25%');
       assert.equal(await page.locator('#step-percent').innerText(), '25%');
       assert.equal(await page.locator('#log-counts').innerText(), '1 errors · 1 warnings');
+      // A plain log line must redraw the clock without waiting for the tick interval (issue #38).
+      const clock = await page.evaluate(async () => {
+        const real = Date.now;
+        Date.now = () => real.call(Date) + 70000;
+        conLine('some quiet step output');
+        const session = document.querySelector('#session-elapsed').textContent;
+        const step = document.querySelector('#step-elapsed').textContent;
+        Date.now = real;
+        return [session, step];
+      });
+      assert.match(clock[0], /Elapsed 00:01:\d\d/);
+      assert.match(clock[1], /Elapsed 00:01:\d\d/);
       await page.locator('#show-log').check();
       await page.locator('#log-filter').selectOption('error');
       await page.waitForFunction(() => document.querySelector('#console').textContent.trim() === 'error[E0308]: test failure');
