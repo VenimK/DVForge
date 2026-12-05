@@ -30,12 +30,22 @@
   let entries = [], errors = 0, warnings = 0, started = 0, stepStarted = 0, ended = 0, fraction = null, completed = 0, total = 0, timer, frame;
   const duration = s => { const n = Math.max(0, Math.floor(s)); return `${String(Math.floor(n / 3600)).padStart(2,"0")}:${String(Math.floor(n / 60) % 60).padStart(2,"0")}:${String(n % 60).padStart(2,"0")}`; };
   const matches = e => filter.value === "all" || e.level === filter.value || (filter.value === "diagnostics" && e.level !== "normal");
+  let cursor = 0, dirtyFull = true;
+  const span = e => { const s = document.createElement("span"); s.className = e.style; s.textContent = e.line + "\n"; return s; };
   function render() {
     frame = null;
     if (!show.checked) return;
-    const fragment = document.createDocumentFragment();
-    entries.filter(matches).forEach(e => { const span = document.createElement("span"); span.className = e.style; span.textContent = e.line + "\n"; fragment.append(span); });
-    log.replaceChildren(fragment);
+    if (dirtyFull || cursor === 0) {
+      dirtyFull = false;
+      const fragment = document.createDocumentFragment();
+      entries.filter(matches).forEach(e => fragment.append(span(e)));
+      log.replaceChildren(fragment);
+      cursor = entries.length;
+    } else if (cursor < entries.length) {
+      const fragment = document.createDocumentFragment();
+      for (; cursor < entries.length; cursor++) if (matches(entries[cursor])) fragment.append(span(entries[cursor]));
+      log.append(fragment);
+    }
     log.scrollTop = log.scrollHeight;
   }
   function schedule() { if (show.checked && !frame) frame = requestAnimationFrame(render); }
@@ -53,16 +63,18 @@
     document.getElementById("session-phases").textContent = total ? `${completed}/${total} phases` : "";
     document.getElementById("session-eta").textContent = "ETA " + (completed && total && !ended && elapsed >= 2 ? "~" + duration(elapsed / completed * (total - completed)) : completed === total && total ? duration(0) : "—");
   }
-  show.addEventListener("change", () => { document.getElementById("log-view").hidden = !show.checked; schedule(); });
-  filter.addEventListener("change", schedule);
+  show.addEventListener("change", () => { document.getElementById("log-view").hidden = !show.checked; dirtyFull = true; schedule(); });
+  filter.addEventListener("change", () => { dirtyFull = true; schedule(); });
   window.buildView = {
     append(line) {
       const command = line.startsWith("$ ");
       const level = !command && /(^\s*!!|\bFAILED\b|\berror(?:\[[^\]]+\])?:|\bexception:|Traceback \()/i.test(line) ? "error" : !command && /(^\s*!(?![!])|\bwarning:|\bWARNING\b)/i.test(line) ? "warning" : "normal";
       const style = level === "error" ? "con-err" : level === "warning" ? "con-warn" : command ? "con-cmd" : /^\s*===/.test(line) ? "con-head" : /✓|artifact:|DONE/.test(line) ? "con-ok" : "";
       entries.push({line, level, style}); errors += level === "error" ? 1 : 0; warnings += level === "warning" ? 1 : 0;
+      if (entries.length > 5000) { entries.splice(0, entries.length - 5000); dirtyFull = true; cursor = 0; }
       document.getElementById("log-counts").textContent = `${errors} errors · ${warnings} warnings`;
       schedule();
+      if (started) update();
     },
     consume(line) {
       const phases = line.match(/^Progress: (\d+)\/(\d+) phases$/);
@@ -75,7 +87,7 @@
       update(); return false;
     },
     text(level) { return entries.filter(e => !level || e.level === level).map(e => e.line + "\n").join(""); },
-    reset() { clearInterval(timer); entries = []; errors = warnings = completed = total = 0; started = stepStarted = ended = 0; fraction = null; log.replaceChildren(); document.getElementById("log-counts").textContent = "0 errors · 0 warnings"; update(); },
+    reset() { clearInterval(timer); entries = []; errors = warnings = completed = total = 0; started = stepStarted = ended = 0; fraction = null; cursor = 0; dirtyFull = true; log.replaceChildren(); document.getElementById("log-counts").textContent = "0 errors · 0 warnings"; update(); },
     start() { started = stepStarted = Date.now(); ended = 0; clearInterval(timer); timer = setInterval(update, 500); update(); },
     stop() { ended = Date.now(); clearInterval(timer); update(); },
   };
