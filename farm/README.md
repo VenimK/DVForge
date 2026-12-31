@@ -120,7 +120,7 @@ python3 worker.py --with-app --queue "https://api.nas86.eu" --token "<32+-char-t
 
 The worker refuses to start a second time under the same name on the same machine (checked via a local PID lock keyed on `DVFORGE_WORKER` / the hostname). Two workers sharing a name would both keep pinging `/claim`, hiding real outages from the queue's offline detection and `--notification-webhook` alerts below. If you see "Another worker named '...' is already running", find and stop the old process, or set `DVFORGE_WORKER=<unique-name>` to intentionally run a second one.
 
-Copy the latest `farm/worker.py` onto that machine if it is an older clone. Restart `queue.py` so `/claim` exists. Bump nginx `client_max_body_size` to `80m` (see `farm/nginx-api.nas86.eu.conf`) so `.dmg` uploads succeed.
+Copy the latest `farm/worker.py` onto that machine if it is an older clone. Restart `queue.py` so `/claim` exists. Bump nginx `client_max_body_size` to `80m` (see `nginx-api.nas86.eu.conf`) so `.dmg` uploads succeed.
 
 **Stopping everything cleanly:** `--with-app` / `--with-queue` deliberately leave `app.py` (:8765) and `queue.py` (:8766) running after Ctrl+C, so other machines keep claiming. When you actually want them gone — e.g. before a clean `--notification-webhook` test, or to free the ports for a restart — use:
 
