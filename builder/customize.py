@@ -99,6 +99,43 @@ def git_apply(src_dir, patch_path, log=None):
                            f"{(e.stderr or '').strip()[:300]}") from e
 
 
+def git_apply_any(src_dir, patch_paths, log=None):
+    """Apply the first patch from `patch_paths` that matches the source.
+
+    For customizations whose context drifts between upstream versions: each
+    variant matches a range of versions, the first one that applies (or is
+    already applied) wins. Raises RuntimeError only if none match.
+    """
+    if isinstance(patch_paths, str):
+        patch_paths = [patch_paths]
+    last_path, last_err = None, ""
+    for i, patch_path in enumerate(patch_paths):
+        final = i == len(patch_paths) - 1
+        try:
+            subprocess.run(["git", "apply", patch_path], cwd=src_dir,
+                           check=True, capture_output=True, text=True)
+            if log:
+                log(f"    · applied patch {os.path.basename(patch_path)}")
+            return True
+        except subprocess.CalledProcessError as e:
+            err = (e.stderr or "").strip()
+            reverse = subprocess.run(["git", "apply", "--reverse", "--check", patch_path],
+                                     cwd=src_dir, capture_output=True, text=True)
+            if reverse.returncode == 0:
+                if log:
+                    log(f"    patch already applied: {os.path.basename(patch_path)}")
+                return True
+            last_path, last_err = patch_path, err
+            if not final and log:
+                log(f"    · {os.path.basename(patch_path)}: no match on this "
+                    f"version, trying next variant")
+    if log:
+        log(f"    ! patch skipped ({os.path.basename(last_path)}): "
+            f"{last_err[:120]}")
+    raise RuntimeError(f"Patch does not match source: {last_path}: "
+                       f"{last_err[:300]}")
+
+
 def _short(s, n=42):
     s = str(s).replace("\n", " ")
     return s if len(s) <= n else s[:n] + "…"
@@ -728,7 +765,10 @@ def _apply_flags(src, env, patches_dir, log):
     if env["CUSTOM_X_OFFLINE"] == "true":
         git_apply(src, os.path.join(patches_dir, "xoffline.diff"), log)
     if env["CUSTOM_HIDE_CM"] == "true":
-        git_apply(src, os.path.join(patches_dir, "hidecm.diff"), log)
+        # hidecm.diff matches <= 1.5.4; hidecm-1.5.5.diff matches >= 1.5.5
+        # (upstream fixed the "initital" typo in a context line between them).
+        git_apply_any(src, [os.path.join(patches_dir, "hidecm.diff"),
+                            os.path.join(patches_dir, "hidecm-1.5.5.diff")], log)
     if env["CUSTOM_REMOVE_NEW_VERSION_NOTIF"] == "true":
         if sed(src, "flutter/lib/desktop/pages/desktop_home_page.dart",
                "updateUrl.isNotEmpty", "false"):
