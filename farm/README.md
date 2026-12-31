@@ -57,7 +57,7 @@ The first log line must say `farm=\\192.168.1.114\...` not `farm=C:\DVForge\farm
 
 Same idea: DVForge on localhost, worker watching the **NAS** `farm` folder.
 
-Mount the share (NFS or CIFS), e.g.:
+Mount the share (NFS or CIFS), e.g.
 
 ```bash
 sudo mkdir -p /mnt/downloads
@@ -106,14 +106,14 @@ macOS (this Mac also hosts the farm API — one command):
 
 ```bash
 cd /Users/venimk/DVForge/farm
-python3 worker.py --with-app --with-queue --queue "https://api.nas86.eu" --token "testingfase000000000000000000000"
+python3 worker.py --with-app --with-queue --queue "https://api.nas86.eu" --token "<32+-char-token>"
 ```
 
 Linux:
 
 ```bash
 cd /path/to/DVForge/farm
-python3 worker.py --with-app --queue "https://api.nas86.eu" --token "testingfase000000000000000000000"
+python3 worker.py --with-app --queue "https://api.nas86.eu" --token "<32+-char-token>"
 ```
 
 `--with-app` starts `python3 app.py --no-browser` if `127.0.0.1:8765` is not already up. `--with-queue` starts `queue.py` on `:8766` if the farm API is down (Mac host only). Ctrl+C stops the worker and the DVForge it started; **the farm API is deliberately left running** so other PCs keep claiming — it is not tied to any one worker's lifetime.
@@ -125,16 +125,17 @@ Copy the latest `farm/worker.py` onto that machine if it is an older clone. Rest
 **Stopping everything cleanly:** `--with-app` / `--with-queue` deliberately leave `app.py` (:8765) and `queue.py` (:8766) running after Ctrl+C, so other machines keep claiming. When you actually want them gone — e.g. before a clean `--notification-webhook` test, or to free the ports for a restart — use:
 
 ```bash
-./farm/stop-farm.sh            # stops :8765 and :8766, graceful then force after 5s
+./farm/stop-farm.sh            # stop worker.py, :8765 and :8766 (graceful, force after 5s)
 ./farm/stop-farm.sh 8766       # stop only the queue
+./farm/stop-farm.sh --workers  # stop only worker.py
 ./farm/stop-farm.sh --force    # kill -9 immediately, no grace period
 ```
 
 ```bat
-farm\stop-farm.bat             REM Windows: same, via netstat + taskkill
+farm\stop-farm.bat             REM Windows: same, via netstat + taskkill / Stop-Process
 ```
 
-Both also delete any stale `farm/.worker-*.lock` files left behind.
+Both also delete stale `farm/.worker-*.lock` files — but only those whose PID is already gone, so a port-only stop never unlocks a worker that is still claiming.
 
 ### 3d. Worker offline alerts (`--notification-webhook`)
 
@@ -144,7 +145,7 @@ Pass the webhook on the worker command line (or via the `DVFORGE_WORKER_WEBHOOK`
 
 ```bash
 python3 farm/worker.py --with-app \
-  --queue "https://api.nas86.eu" --token "testingfase000000000000000000000" \
+  --queue "https://api.nas86.eu" --token "<32+-char-token>" \
   --notification-webhook "https://discord.com/api/webhooks/..."
 ```
 
@@ -243,7 +244,7 @@ On the Mac mini (not the NAS):
 
 ```bash
 cd /Users/venimk/DVForge
-export DVFORGE_FARM_TOKEN=testingfase000000000000000000000
+export DVFORGE_FARM_TOKEN=<32+-char-token>   # keep the real secret out of git
 python3 farm/queue.py --host 0.0.0.0 --port 8766
 ```
 
